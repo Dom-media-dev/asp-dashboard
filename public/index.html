@@ -1293,9 +1293,9 @@ function computeTotals(data){
     deals: data.reduce((s,d)=>s+d.deals,0),
     ia: data.reduce((s,d)=>s+d.ia,0)
   };
-  t.roas = t.ads ? (t.marge/t.ads).toFixed(2) : '0.00';
+  t.roas = (t.ads && t.margeKnown) ? (t.marge/t.ads).toFixed(2) : null;
   t.roi = t.ads ? ((t.marge-t.ads)/t.ads*100).toFixed(1) : '0.0';
-  t.cpl = t.leads ? Math.round(t.ads/t.leads) : 0;
+  t.cpl = (t.leads && t.ads) ? t.ads/t.leads : null;
   t.costQualifiedCall = t.qualifiedCalls ? Math.round(t.ads/t.qualifiedCalls) : 0;
   t.appointmentRate = t.leads ? (t.appointments/t.leads*100).toFixed(1) : '0.0';
   t.showRate = t.knownAppointments ? (t.attendedAppointments/t.knownAppointments*100).toFixed(1) : null;
@@ -2747,15 +2747,23 @@ function renderAcquisitionPage(){
   const tot = computeTotals(data);
   const last = data[data.length-1];
   const periodLabel = labels.length>1 ? (labels[0]+' à '+labels[labels.length-1]) : labels[0];
+  // Un mois sans pub (campagnes en pause) n'a ni CPL ni ROAS : on affiche le dernier mois où la pub a tourné.
+  const refIdx = (()=>{ for(let i=data.length-1;i>=0;i--){ if(data[i].ads>0) return i; } return -1; })();
+  const ref = refIdx>=0 ? data[refIdx] : null;
+  const refLabel = ref ? labels[refIdx] : '';
+  const pubPaused = ref && refIdx < data.length-1;
+  const activeIdx = data.map((d,i)=>(d.ads>0||d.leads>0)?i:-1).filter(i=>i>=0);
+  const cplData = activeIdx.map(i=>data[i].cpl), cplLabels = activeIdx.map(i=>labels[i]);
   return `
+  ${pubPaused?`<div class="card" style="margin-bottom:14px;border-color:rgba(226,152,74,0.45);background:rgba(226,152,74,0.06);"><b>⏸ Pub en pause</b> — aucune dépense Meta sur ${escapeHtml(labels.slice(refIdx+1).join(', '))}. Le CPL et le ROAS affichés sont ceux de ${escapeHtml(refLabel)}, le dernier mois où la pub a tourné.</div>`:''}
   <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);">
     <div class="card"><div class="kpi-label">Leads totaux (période)</div><div class="kpi-value">${fmtNum(tot.leads)}</div></div>
     <div class="card"><div class="kpi-label">Leads dernier mois</div><div class="kpi-value">${fmtNum(last.leads)}</div></div>
-    <div class="card"><div class="kpi-label">CPL actuel</div><div class="kpi-value">${last.leads?last.cpl.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €':'—'}</div></div>
+    <div class="card"><div class="kpi-label">CPL actuel</div><div class="kpi-value">${ref&&ref.leads?ref.cpl.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €':'—'}</div><div class="kpi-sub">${ref?escapeHtml(refLabel)+(pubPaused?' · dernier mois avec pub':''):'Pas encore de dépense pub'}</div></div>
     <div class="card"><div class="kpi-label">Budget Ads total</div><div class="kpi-value" style="font-size:20px;">${fmtEUR(tot.ads)}</div></div>
   </div>
   <div class="kpi-grid" style="margin-top:14px;grid-template-columns:repeat(4,1fr);">
-    <div class="card"><div class="kpi-label">ROAS actuel</div><div class="kpi-value">${last.margeKnown?last.roas.toFixed(2)+'x':'—'}</div><div class="kpi-sub">Marge (commissions) ÷ budget Ads</div></div>
+    <div class="card"><div class="kpi-label">ROAS actuel</div><div class="kpi-value">${ref&&ref.margeKnown?ref.roas.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+'x':'—'}</div><div class="kpi-sub">${ref?(ref.margeKnown?'Marge (commissions) ÷ budget Ads · '+escapeHtml(refLabel):'Aucune vente avec commission connue en '+escapeHtml(refLabel)):'Pas encore de dépense pub'}</div></div>
     <div class="card"><div class="kpi-label">ROI publicitaire</div><div class="kpi-value">${tot.margeKnown?tot.roi+'%':'—'}</div><div class="kpi-sub">${tot.margeKnown?'Marge (commissions) après coût Ads':'Calculé dès que la marge d’une vente est connue'}</div></div>
     <div class="card"><div class="kpi-label">Coût par appel qualifié</div><div class="kpi-value">${tot.qualifiedCalls?fmtEUR(tot.costQualifiedCall):'—'}</div><div class="kpi-sub">${tot.qualifiedCalls?tot.qualifiedCalls+' appels qualifiés':'Appels qualifiés pas encore suivis'}</div></div>
     <div class="card"><div class="kpi-label">Taux de prise de RDV</div><div class="kpi-value">${tot.appointmentRate}%</div><div class="kpi-sub">${tot.appointments} rendez-vous</div></div>
@@ -2772,8 +2780,8 @@ function renderAcquisitionPage(){
   </div>
   <div class="card" style="margin-top:14px;">
     <div class="panel-title">Évolution CPL</div>
-    <div class="panel-sub">Coût par lead — ${periodLabel}</div>
-    ${monthLineChart(data.map(d=>d.cpl), labels, '#e2984a',{fmt:v=>Math.round(v)+'€'})}
+    <div class="panel-sub">Coût par lead — ${periodLabel} · mois sans pub masqués</div>
+    ${cplData.length?monthLineChart(cplData, cplLabels, '#e2984a',{min:0,fmt:v=>v.toLocaleString('fr-FR',{maximumFractionDigits:2})+' €'}):'<div class="panel-sub">Pas encore de dépense pub sur la période.</div>'}
   </div>
 
   <div class="card" style="margin-top:14px;">

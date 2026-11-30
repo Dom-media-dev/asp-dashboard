@@ -1789,6 +1789,13 @@ async function loadDeptReports(){
   if(currentPage==='departements') render();
 }
 function setDeptDay(d){ deptDay=d; render(); }
+function copyDeptText(btn){
+  const t=btn.closest('div').parentElement.querySelector('.dept-ghl-text');
+  if(!t) return;
+  const done=()=>{btn.textContent='Copié ✓'; setTimeout(()=>btn.textContent='Copier',1500);};
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.textContent).then(done).catch(()=>{});
+  else { const r=document.createRange(); r.selectNodeContents(t); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); sel.removeAllRanges(); done(); }
+}
 function renderDepartementsPage(){
   if(deptState==='loading') return `<div class="card" style="padding:50px;text-align:center;color:var(--text-faint)">Chargement des rapports…</div>`;
   if(deptState==='unavailable') return `<div class="card" style="padding:50px;text-align:center;color:var(--text-faint)">Rapports indisponibles pour le moment.</div>`;
@@ -1808,7 +1815,12 @@ function renderDepartementsPage(){
   const cards=DEPTS.map(d=>{
     const r=byK[d.k];
     if(!r) return `<div class="card" style="opacity:.55"><div style="font-weight:600;margin-bottom:6px">${d.ic} ${d.nom}</div><div style="color:var(--text-faint);font-size:13px">Pas de rapport ce jour-là.</div></div>`;
-    const imps=(r.improvements||[]).map(i=>`<li style="margin:8px 0;line-height:1.45"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${prCol[i.priorite]||'var(--text-faint)'};margin-right:8px"></span><b>${escapeHtml(i.titre||'')}</b>${i.action_auto?' <span style="font-size:11px;color:var(--blue)">· corrigé automatiquement</span>':''}${i.detail?`<div style="color:var(--text-dim);font-size:12.5px;margin-left:16px">${escapeHtml(i.detail)}</div>`:''}</li>`).join('');
+    const imps=(r.improvements||[]).map(i=>{
+      const ghl=i.texte_ghl?`<div style="margin:6px 0 0 16px;border:1px solid var(--border);border-radius:8px;background:#0f1115;padding:8px 10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px"><span style="font-size:11px;color:var(--blue)">À mettre dans GHL${i.agent_ghl?' · '+escapeHtml(i.agent_ghl):''}${i.validation?' · <span style="color:var(--orange)">à valider par toi</span>':''}</span><button type="button" onclick="copyDeptText(this)" style="font-size:11px;background:#14161b;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:2px 8px;cursor:pointer">Copier</button></div>
+        <div class="dept-ghl-text" style="white-space:pre-wrap;font-size:12.5px;color:var(--text)">${escapeHtml(i.texte_ghl)}</div></div>`:'';
+      return `<li style="margin:8px 0;line-height:1.45"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${prCol[i.priorite]||'var(--text-faint)'};margin-right:8px"></span><b>${escapeHtml(i.titre||'')}</b>${i.action_auto?' <span style="font-size:11px;color:var(--blue)">· corrigé automatiquement</span>':''}${i.detail?`<div style="color:var(--text-dim);font-size:12.5px;margin-left:16px">${escapeHtml(i.detail)}</div>`:''}${ghl}</li>`;
+    }).join('');
     const wins=(r.wins||[]).map(w=>`<li style="margin:4px 0;color:var(--text-dim);font-size:12.5px">✅ ${escapeHtml(w)}</li>`).join('');
     const mets=Object.entries(r.metrics||{}).slice(0,6).map(([k,v])=>`<span style="display:inline-block;background:#14161b;border:1px solid var(--border-soft);border-radius:6px;padding:3px 8px;margin:0 6px 6px 0;font-size:11.5px;color:var(--text-dim)">${escapeHtml(k)} : <b style="color:var(--text)">${escapeHtml(String(v))}</b></span>`).join('');
     return `<div class="card" style="border-left:3px solid ${stCol[r.status]||'var(--border)'}">

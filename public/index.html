@@ -749,6 +749,7 @@
     <div class="nav-item" data-page="ventes"><span class="ic">📞</span> Ventes</div>
     <div class="nav-item" data-page="activite"><span class="ic">🧠</span> Activité IA</div>
     <div class="nav-item" data-page="setter"><span class="ic">💬</span> Setter IA</div>
+    <div class="nav-item" data-page="departements"><span class="ic">🏢</span> Départements IA</div>
   </div>
 
   <div class="nav-section">
@@ -885,7 +886,7 @@ async function logout(){
 }
 
 // Pages réservées à l'agence : indicateurs techniques (CPL, ROAS, tests du setter…) que le client n'a pas besoin de lire.
-const AGENCY_ONLY_PAGES=['acquisition','ventes','setter'];
+const AGENCY_ONLY_PAGES=['acquisition','ventes','setter','departements'];
 function applyRolePermissions(){
   document.querySelectorAll('.nav-item[data-page]').forEach(i=>{ i.style.display = (userRole!=='agence' && AGENCY_ONLY_PAGES.includes(i.dataset.page)) ? 'none' : ''; });
   if(userRole!=='agence' && AGENCY_ONLY_PAGES.includes(currentPage)) currentPage='overview';
@@ -1756,6 +1757,71 @@ function renderBrasDroitPage(){
   </div>`;
 }
 
+/* ============ DÉPARTEMENTS IA (rapport quotidien, agence uniquement) ============ */
+const DEPTS=[
+  {k:'offre',       ic:'🎁', nom:'Offre'},
+  {k:'acquisition', ic:'📣', nom:'Acquisition (créas)'},
+  {k:'media_buyer', ic:'📈', nom:'Media buyer'},
+  {k:'setter',      ic:'💬', nom:'Setter IA'},
+  {k:'show_up',     ic:'📅', nom:'Show-up & RDV'},
+  {k:'ventes',      ic:'🤝', nom:'Ventes & relances'},
+  {k:'delivery',    ic:'⚙️', nom:'Delivery'}
+];
+let deptReports=[], deptState='loading', deptDay=null;
+async function loadDeptReports(){
+  const client=activeClientName;
+  if(userRole!=='agence'){ deptReports=[]; deptState='empty'; return; }
+  deptState='loading';
+  try{
+    const since=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
+    const {data,error}=await withDashboardTimeout(supabaseClient.from('ai_department_reports').select('*').eq('client',client).gte('day',since).order('day',{ascending:false}),15000);
+    if(client!==activeClientName || !userRole) return;
+    if(error) throw error;
+    deptReports=data||[];
+    const days=[...new Set(deptReports.map(r=>r.day))];
+    if(!deptDay || !days.includes(deptDay)) deptDay=days[0]||null;
+    deptState=deptReports.length?'ready':'empty';
+  }catch(e){
+    if(client!==activeClientName || !userRole) return;
+    console.error('Erreur rapports départements :',e);
+    deptState='unavailable';
+  }
+  if(currentPage==='departements') render();
+}
+function setDeptDay(d){ deptDay=d; render(); }
+function renderDepartementsPage(){
+  if(deptState==='loading') return `<div class="card" style="padding:50px;text-align:center;color:var(--text-faint)">Chargement des rapports…</div>`;
+  if(deptState==='unavailable') return `<div class="card" style="padding:50px;text-align:center;color:var(--text-faint)">Rapports indisponibles pour le moment.</div>`;
+  if(deptState==='empty') return `<div class="card" style="padding:50px;text-align:center;color:var(--text-faint);line-height:1.6">Aucun rapport pour l'instant.<br>Chaque matin, chaque département IA publie ici ce qu'il faut améliorer.</div>`;
+  const days=[...new Set(deptReports.map(r=>r.day))];
+  const today=deptReports.filter(r=>r.day===deptDay);
+  const byK={}; today.forEach(r=>byK[r.department]=r);
+  const stCol={ok:'var(--green)',attention:'var(--orange)',urgent:'var(--red)'};
+  const stLbl={ok:'RAS',attention:'À surveiller',urgent:'Urgent'};
+  const prCol={haute:'var(--red)',moyenne:'var(--orange)',basse:'var(--text-faint)'};
+  const fmtDay=d=>new Date(d+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  const nUrg=today.filter(r=>r.status==='urgent').length, nAtt=today.filter(r=>r.status==='attention').length;
+  const nAm=today.reduce((s,r)=>s+((r.improvements||[]).length),0);
+  const sel=`<select onchange="setDeptDay(this.value)" style="background:#14161b;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 10px;font-size:13px;">${days.map(d=>`<option value="${d}" ${d===deptDay?'selected':''}>${escapeHtml(fmtDay(d))}</option>`).join('')}</select>`;
+  const head=`<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px;">
+    <div style="font-size:14px;color:var(--text-dim)"><b style="color:var(--text)">${nAm}</b> point(s) à améliorer · <span style="color:var(--red)">${nUrg} urgent(s)</span> · <span style="color:var(--orange)">${nAtt} à surveiller</span></div>${sel}</div>`;
+  const cards=DEPTS.map(d=>{
+    const r=byK[d.k];
+    if(!r) return `<div class="card" style="opacity:.55"><div style="font-weight:600;margin-bottom:6px">${d.ic} ${d.nom}</div><div style="color:var(--text-faint);font-size:13px">Pas de rapport ce jour-là.</div></div>`;
+    const imps=(r.improvements||[]).map(i=>`<li style="margin:8px 0;line-height:1.45"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${prCol[i.priorite]||'var(--text-faint)'};margin-right:8px"></span><b>${escapeHtml(i.titre||'')}</b>${i.action_auto?' <span style="font-size:11px;color:var(--blue)">· corrigé automatiquement</span>':''}${i.detail?`<div style="color:var(--text-dim);font-size:12.5px;margin-left:16px">${escapeHtml(i.detail)}</div>`:''}</li>`).join('');
+    const wins=(r.wins||[]).map(w=>`<li style="margin:4px 0;color:var(--text-dim);font-size:12.5px">✅ ${escapeHtml(w)}</li>`).join('');
+    const mets=Object.entries(r.metrics||{}).slice(0,6).map(([k,v])=>`<span style="display:inline-block;background:#14161b;border:1px solid var(--border-soft);border-radius:6px;padding:3px 8px;margin:0 6px 6px 0;font-size:11.5px;color:var(--text-dim)">${escapeHtml(k)} : <b style="color:var(--text)">${escapeHtml(String(v))}</b></span>`).join('');
+    return `<div class="card" style="border-left:3px solid ${stCol[r.status]||'var(--border)'}">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-weight:600">${d.ic} ${d.nom}</div><span style="font-size:11.5px;color:${stCol[r.status]}">${stLbl[r.status]||''}</span></div>
+      <div style="font-size:13.5px;margin-bottom:10px;line-height:1.45">${escapeHtml(r.headline)}</div>
+      ${mets?`<div style="margin-bottom:6px">${mets}</div>`:''}
+      ${imps?`<div style="font-size:12px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.04em;margin-top:6px">À améliorer</div><ul style="list-style:none;padding:0;margin:0">${imps}</ul>`:''}
+      ${wins?`<div style="font-size:12px;color:var(--text-faint);text-transform:uppercase;letter-spacing:.04em;margin-top:10px">Ce qui marche</div><ul style="list-style:none;padding:0;margin:0">${wins}</ul>`:''}
+    </div>`;
+  }).join('');
+  return head+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px">${cards}</div>`;
+}
+
 /* ============ SETTER IA (mémoire chiffrée) ============ */
 let setterMetrics=[], setterChanges=[], setterLeads=[], setterState='loading';
 async function loadSetterData(){
@@ -1946,7 +2012,8 @@ async function loadClientScopedData(){
     loadConnectedSources(),
     loadWhatsAppMetrics(),
     loadSetterData(),
-    loadBrasDroit()
+    loadBrasDroit(),
+    loadDeptReports()
   ]);
   render();
 }
@@ -1960,7 +2027,8 @@ async function loadAllDashboardData(){
     loadConnectedSources(),
     loadWhatsAppMetrics(),
     loadSetterData(),
-    loadBrasDroit()
+    loadBrasDroit(),
+    loadDeptReports()
   ]);
   subscribeToDashboardUpdates();
   if(!whatsappPoll) whatsappPoll=setInterval(()=>{if(userRole && !document.hidden) loadWhatsAppMetrics();},60000);
@@ -2216,7 +2284,7 @@ async function setClient(name){
   applyClientConfig();
   dashboardPeriodInitialized=false;
   rawDailyData=[]; proofEntries=[]; cerveauSources=[];
-  whatsappSnapshot=null; setterMetrics=[]; setterChanges=[]; setterLeads=[]; setterState='loading';
+  whatsappSnapshot=null; setterMetrics=[]; setterChanges=[]; setterLeads=[]; setterState='loading'; deptReports=[]; deptState='loading'; deptDay=null;
   render();
   await loadClientScopedData();
 }
@@ -2400,6 +2468,13 @@ function renderInner(){
     titleEl.textContent="Setter IA";
     subEl.textContent="Qualification WhatsApp · apprentissage quotidien à partir des données réelles";
     content.innerHTML = renderSetterPage();
+    return;
+  }
+
+  if(currentPage==='departements'){
+    titleEl.textContent="Départements IA";
+    subEl.textContent="Rapport quotidien : ce que chaque département doit améliorer";
+    content.innerHTML = renderDepartementsPage();
     return;
   }
 
